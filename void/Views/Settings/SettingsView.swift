@@ -34,6 +34,16 @@ struct SettingsView: View {
                         }
                         .badge(appManager.modelDisplayName(appManager.currentModelName ?? ""))
                     }
+                    
+                    NavigationLink(destination: WhisperKitSettingsView()) {
+                        Label {
+                            Text("speech")
+                                .fixedSize()
+                        } icon: {
+                            Image(systemName: "waveform")
+                        }
+                        .badge(appManager.speechToTextEnabled ? "On" : "Off")
+                    }
                 }
 
                 Section {

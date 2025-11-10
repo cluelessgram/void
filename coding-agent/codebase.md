@@ -50,6 +50,7 @@ void/
 ├── Models/                       # Data models and business logic
 │   ├── Data.swift               # AppManager, user settings, data models
 │   ├── Models.swift             # LLM model configurations
+│   ├── SpeechModel.swift        # Speech model (Whisper) configurations
 │   ├── LLMEvaluator.swift       # Core LLM inference engine
 │   ├── RequestLLMIntent.swift   # Siri Shortcuts integration
 │   ├── DeviceStat.swift         # System performance monitoring
@@ -76,9 +77,13 @@ void/
 │       ├── MoonAnimationView.swift
 │       └── DeviceNotSupportedView.swift
 ├── Services/                   # Business logic services
-│   ├── ModelManager.swift      # Model download/management
+│   ├── ModelManager.swift      # LLM model download/management
 │   ├── ChatManager.swift       # Chat operations
-│   └── HuggingFaceService.swift # Model repository integration
+│   ├── HuggingFaceService.swift # Model repository integration
+│   ├── SpeechCaptureService.swift # Audio recording service
+│   ├── SpeechModelManager.swift # Speech model download/management
+│   ├── WhisperTranscriber.swift # MLX-based Whisper transcription
+│   └── SpeechCoordinator.swift # Speech-to-text workflow orchestration
 ├── ViewModels/                # MVVM view models
 │   ├── ChatViewModel.swift    # Chat interface state management
 │   └── ModelViewModel.swift   # Model selection/management
@@ -134,8 +139,11 @@ enum Role: String, Codable {
 - **appFontSize**: Dynamic type scaling
 - **appFontWidth**: Font width adjustments
 - **currentModelName**: Selected LLM model
+- **currentSpeechModelName**: Selected speech model (Whisper)
 - **shouldPlayHaptics**: Haptic feedback control
-- **installedModels**: Array of downloaded model names
+- **speechToTextEnabled**: Toggle for speech-to-text feature
+- **installedModels**: Array of downloaded LLM model names
+- **installedSpeechModels**: Array of downloaded speech model IDs
 - **numberOfVisits**: App usage analytics
 
 ## LLM Model Support
@@ -255,26 +263,87 @@ Hierarchical settings navigation:
 
 ## Services Architecture
 
-### ModelManager
+### LLM Services
+
+#### ModelManager
 Handles:
 - **Model Download**: Asynchronous model fetching from Hugging Face
 - **Installation Tracking**: UserDefaults-based model inventory
 - **Storage Management**: Model size calculation and warnings
 - **Version Management**: Model update detection
 
-### ChatManager
+#### ChatManager
 Manages:
 - **Thread Operations**: Create, delete, archive chat threads
 - **Message Persistence**: SwiftData integration
 - **Export Functionality**: Chat history export features
 - **Search**: Full-text search across chat history
 
-### HuggingFaceService
+#### HuggingFaceService
 Provides:
 - **Repository Access**: Direct integration with Hugging Face Hub
 - **Metadata Retrieval**: Model information, sizes, requirements
 - **Download Management**: Resumable downloads, progress tracking
 - **Cache Management**: Efficient model caching strategies
+
+### Speech-to-Text Services
+
+#### SpeechCaptureService
+Audio recording service that:
+- **AVAudioSession Management**: Configure playback/record mode with measurement settings
+- **Real-time Audio Capture**: Tap into mic input, write 16kHz mono PCM
+- **Permission Handling**: Request and verify microphone access
+- **Audio Metering**: RMS-based audio level calculation for visual feedback
+- **Interruption Handling**: Gracefully handle phone calls and other interruptions
+- **Error Management**: Typed errors for permission denial, format issues, session failures
+
+Key Features:
+- **State Machine**: Tracks idle, configuring, recording, finishing, and error states
+- **Auto Cleanup**: Removes temporary files on completion or cancellation
+- **ElapsedTime Tracking**: Real-time recording duration updates
+- **Audio Level Monitoring**: Normalized 0-1 audio level for UI visualization
+
+#### SpeechModelManager
+Whisper model lifecycle management:
+- **Model Download**: Async download of config.json and weights.npz from Hugging Face
+- **Installation Tracking**: Persistent storage of installed speech models
+- **Storage Directory**: Models stored in `Application Support/speech-models/`
+- **Progress Reporting**: Download progress with state tracking (idle, downloading, completed, failed)
+- **Storage Validation**: Pre-download space availability checking
+- **Model Verification**: Post-download integrity validation
+
+Supported Models:
+- **Whisper Tiny**: ~300MB, fastest inference, lowest memory footprint
+- **Whisper Small**: ~800MB, higher accuracy with multilingual support
+
+#### WhisperKitTranscriber
+Production-ready on-device transcription using WhisperKit:
+- **Automatic Model Management**: Models auto-download on first use from Argmax/WhisperKit
+- **Simple API**: Single method call for transcription with audio file path
+- **Multiple Models**: Support for tiny, base, small, medium, large-v3, distil-large-v3
+- **Singleton Pattern**: Shared instance for memory efficiency and pre-loading
+- **Original Language Preservation**: Uses DecodingTask.transcribe to prevent translation
+- **Pre-warm Configuration**: prewarm: true and load: true for instant availability
+- **Zero Config**: No manual preprocessing, feature extraction, or model optimization needed
+- **Language Detection**: Automatic language detection built-in
+- **Performance Metrics**: Track transcription duration and model used
+
+#### WhisperKitCoordinator
+High-level orchestration using WhisperKit backend:
+- **State Machine**: Coordinates between recording and transcription phases
+- **Permission Flow**: Manages microphone permission requests
+- **Progress Tracking**: Unified progress for both capture and transcription
+- **Error Handling**: Centralizes error messages from capture and transcription
+- **Model Management**: Ensures correct model is loaded before transcription
+- **Pre-initialization Support**: Factory method for immediate model loading
+- **Temporary File Cleanup**: Auto-cleanup of audio files after transcription
+- **Result Delivery**: Provides transcribed text for UI injection
+
+Workflow:
+1. User taps mic → request permission → start recording
+2. User taps again → stop recording → save audio file
+3. Load speech model (if needed) → preprocess audio → transcribe
+4. Clean up temp files → deliver transcript text → auto-reset state
 
 ## ViewModels
 
@@ -435,13 +504,61 @@ enum LLMEvaluatorError: Error {
 - **No Model Training**: Inference-only application
 - **Limited Export**: Basic chat export functionality
 
+## Speech-to-Text Feature
+
+### Overview
+Privacy-first speech-to-text using on-device MLX-based Whisper models. No cloud services, all processing happens locally.
+
+### Architecture
+```
+User Tap Mic
+     ↓
+WhisperKitCoordinator (State Management)
+     ↓
+SpeechCaptureService (Audio Recording)
+     ↓ (Audio File)
+WhisperKitTranscriber (WhisperKit API)
+     ↓ (Transcript Text)
+ChatView (UI Integration)
+```
+
+**WhisperKit handles automatically**:
+- Model downloading from Argmax repository
+- Audio preprocessing and resampling
+- Feature extraction (log-Mel spectrograms)
+- CoreML optimization for Apple Silicon
+- Memory management and caching
+
+### Model Support (via WhisperKit)
+- **Tiny**: Fastest, ~39MB, real-time capable on iPhone
+- **Base**: Good balance, ~74MB
+- **Small**: Better accuracy, ~244MB
+- **Medium**: High accuracy, ~769MB, best on iPad/Mac
+- **Distil Large v3**: Optimized large model, ~800MB
+- **Large v3**: Highest accuracy (also available)
+
+All models auto-download on first use from Argmax/WhisperKit repository
+
+### Privacy & Permissions
+- **NSMicrophoneUsageDescription**: Required in Info.plist
+- **On-Device Processing**: All audio stays local, never transmitted
+- **Temporary Storage**: Audio files auto-deleted after transcription
+- **User Control**: Toggle in settings to enable/disable feature
+
+### Performance Characteristics
+- **Capture**: 16kHz mono PCM, minimal latency
+- **Transcription**: Model-dependent (Tiny ~2-3s, Small ~5-8s for 30s audio)
+- **Memory**: Tiny ~74MB, Small ~244MB when loaded
+- **Model Loading**: One-time cost per session, ~1-2s
+
 ## Future Enhancements
 
 ### Planned Features
 - **Model Management**: Advanced model installation/removal
 - **Chat Export**: Multiple format support
-- **Voice Input**: Speech-to-text integration
+- **Voice Input**: ✅ Speech-to-text integration (implemented)
 - **Custom Models**: User-provided model support
+- **Streaming Transcription**: Real-time partial results during recording
 
 ### Performance Improvements
 - **Model Optimization**: Further quantization options
@@ -473,8 +590,10 @@ enum LLMEvaluatorError: Error {
 - `void/Views/Onboarding/OnboardingView.swift`: First-run experience
 
 ### Service Layer
-- `void/Services/ModelManager.swift`: Model management
 - `void/Services/ChatManager.swift`: Chat operations
 - `void/Services/HuggingFaceService.swift`: Repository integration
+- `void/Services/SpeechCaptureService.swift`: Audio recording
+- `void/Services/WhisperKitTranscriber.swift`: WhisperKit-based transcription
+- `void/Services/WhisperKitCoordinator.swift`: Speech workflow orchestration
 
-This codebase represents a sophisticated cross-platform ML application with clean architecture, comprehensive error handling, and strong focus on user privacy and performance optimization.
+This codebase represents a sophisticated cross-platform ML application with clean architecture, comprehensive error handling, strong focus on user privacy and performance optimization, and on-device speech-to-text capabilities.

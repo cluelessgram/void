@@ -15,7 +15,9 @@ class AppManager: ObservableObject {
     @AppStorage("appFontSize") var appFontSize: AppFontSize = .medium
     @AppStorage("appFontWidth") var appFontWidth: AppFontWidth = .standard
     @AppStorage("currentModelName") var currentModelName: String?
+    @AppStorage("currentSpeechModelName") var currentSpeechModelName: String?
     @AppStorage("shouldPlayHaptics") var shouldPlayHaptics = true
+    @AppStorage("speechToTextEnabled") var speechToTextEnabled = false
     @AppStorage("numberOfVisits") var numberOfVisits = 0
     @AppStorage("numberOfVisitsOfLastRequest") var numberOfVisitsOfLastRequest = 0
     
@@ -42,6 +44,7 @@ class AppManager: ObservableObject {
     }
         
     private let installedModelsKey = "installedModels"
+    private let installedSpeechModelsKey = "installedSpeechModels"
         
     @Published var installedModels: [String] = [] {
         didSet {
@@ -49,8 +52,20 @@ class AppManager: ObservableObject {
         }
     }
     
+    @Published var installedSpeechModels: [String] = [] {
+        didSet {
+            saveInstalledSpeechModelsToUserDefaults()
+        }
+    }
+    
     init() {
         loadInstalledModelsFromUserDefaults()
+        loadInstalledSpeechModelsFromUserDefaults()
+        
+        // Set default speech model to multilingual base if not set
+        if currentSpeechModelName == nil || currentSpeechModelName == "" {
+            currentSpeechModelName = "base"
+        }
     }
     
     func incrementNumberOfVisits() {
@@ -84,9 +99,39 @@ class AppManager: ObservableObject {
         }
     }
     
+    // Function to save speech models array to UserDefaults as JSON
+    private func saveInstalledSpeechModelsToUserDefaults() {
+        if let jsonData = try? JSONEncoder().encode(installedSpeechModels) {
+            UserDefaults.standard.set(jsonData, forKey: installedSpeechModelsKey)
+        }
+    }
+    
+    // Function to load speech models array from UserDefaults
+    private func loadInstalledSpeechModelsFromUserDefaults() {
+        if let jsonData = UserDefaults.standard.data(forKey: installedSpeechModelsKey),
+           let decodedArray = try? JSONDecoder().decode([String].self, from: jsonData) {
+            self.installedSpeechModels = decodedArray
+        } else {
+            self.installedSpeechModels = []
+        }
+    }
+    
     func addInstalledModel(_ model: String) {
         if !installedModels.contains(model) {
             installedModels.append(model)
+        }
+    }
+    
+    func addInstalledSpeechModel(_ modelID: String) {
+        if !installedSpeechModels.contains(modelID) {
+            installedSpeechModels.append(modelID)
+        }
+    }
+    
+    func removeSpeechModel(_ modelID: String) {
+        installedSpeechModels.removeAll { $0 == modelID }
+        if currentSpeechModelName == modelID {
+            currentSpeechModelName = installedSpeechModels.first
         }
     }
     

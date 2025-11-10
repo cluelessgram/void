@@ -23,6 +23,12 @@ struct ChatView: View {
     @State var thinkingTime: TimeInterval?
     
     @State private var generatingThreadID: UUID?
+    
+    // Speech-to-text with WhisperKit
+    @StateObject private var speechCoordinator = WhisperKitCoordinatorFactory.create()
+    
+    @State private var showSpeechError = false
+    @State private var speechErrorMessage = ""
 
     var isPromptEmpty: Bool {
         prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -40,34 +46,55 @@ struct ChatView: View {
 
     var chatInput: some View {
         HStack(alignment: .bottom, spacing: 0) {
-            TextField("message", text: $prompt, axis: .vertical)
-                .focused($isPromptFocused)
-                .textFieldStyle(.plain)
-            #if os(iOS) || os(visionOS)
-                .padding(.horizontal, 16)
-            #elseif os(macOS)
-                .padding(.horizontal, 12)
+            ZStack {
+                // Keep TextField always in hierarchy to preserve keyboard state
+                TextField("message", text: $prompt, axis: .vertical)
+                    .focused($isPromptFocused)
+                    .textFieldStyle(.plain)
+                #if os(iOS) || os(visionOS)
+                    .padding(.horizontal, 16)
+                #elseif os(macOS)
+                    .padding(.horizontal, 12)
+                    .onSubmit {
+                        handleShiftReturn()
+                    }
+                    .submitLabel(.send)
+                #endif
+                    .padding(.vertical, 8)
+                #if os(iOS) || os(visionOS)
+                    .frame(minHeight: 48)
+                #elseif os(macOS)
+                    .frame(minHeight: 32)
+                #endif
+                #if os(iOS)
                 .onSubmit {
-                    handleShiftReturn()
+                    isPromptFocused = true
+                    generate()
                 }
-                .submitLabel(.send)
-            #endif
-                .padding(.vertical, 8)
-            #if os(iOS) || os(visionOS)
-                .frame(minHeight: 48)
-            #elseif os(macOS)
-                .frame(minHeight: 32)
-            #endif
-            #if os(iOS)
-            .onSubmit {
-                isPromptFocused = true
-                generate()
+                #endif
+                    .opacity(speechCoordinator.state.isRecording ? 0 : 1)
+                
+                // Overlay recording UI when active
+                if speechCoordinator.state.isRecording {
+                    recordingOverlay
+                }
             }
-            #endif
 
+            // Right side buttons
             if llm.running {
                 stopButton
+            } else if speechCoordinator.state.isRecording {
+                stopRecordingButton
+            } else if speechCoordinator.state.isTranscribing {
+                transcribingIndicator
             } else {
+                // Mic button (only on iOS/visionOS)
+                #if os(iOS) || os(visionOS)
+                if appManager.speechToTextEnabled {
+                    micButton
+                }
+                #endif
+                
                 generateButton
             }
         }
@@ -81,6 +108,135 @@ struct ChatView: View {
             RoundedRectangle(cornerRadius: 16)
                 .fill(platformBackgroundColor)
         )
+        #endif
+    }
+    
+    var micButton: some View {
+        Button {
+            appManager.playHaptic()
+            // Don't change focus state - keep keyboard visible if it was showing
+            Task {
+                await speechCoordinator.startRecording()
+            }
+        } label: {
+            Image(systemName: "mic.circle.fill")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+            #if os(iOS) || os(visionOS)
+                .frame(width: 24, height: 24)
+            #else
+                .frame(width: 16, height: 16)
+            #endif
+        }
+        #if os(iOS) || os(visionOS)
+            .padding(.trailing, 8)
+            .padding(.bottom, 12)
+        #else
+            .padding(.trailing, 4)
+            .padding(.bottom, 8)
+        #endif
+        #if os(macOS) || os(visionOS)
+        .buttonStyle(.plain)
+        #endif
+    }
+    
+    var recordingOverlay: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "waveform")
+                .foregroundColor(.red)
+                .symbolEffect(.variableColor.iterative.reversing, isActive: true)
+            
+            if case .recording(_, let audioLevel) = speechCoordinator.state {
+                Text(speechCoordinator.formattedElapsed())
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundColor(.secondary)
+                
+                Spacer()
+                
+                // Simple audio level indicator
+                HStack(spacing: 2) {
+                    ForEach(0..<5) { index in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(audioLevel > Float(index) * 0.2 ? Color.red : Color.gray.opacity(0.3))
+                        #if os(iOS) || os(visionOS)
+                            .frame(width: 3, height: CGFloat(8 + index * 4))
+                        #else
+                            .frame(width: 2, height: CGFloat(6 + index * 3))
+                        #endif
+                    }
+                }
+            }
+            
+            Text("Tap to stop")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            appManager.playHaptic()
+            Task {
+                await speechCoordinator.stopRecording()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+    
+    var stopRecordingButton: some View {
+        Button {
+            appManager.playHaptic()
+            Task {
+                await speechCoordinator.stopRecording()
+            }
+        } label: {
+            Image(systemName: "stop.circle.fill")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+            #if os(iOS) || os(visionOS)
+                .frame(width: 24, height: 24)
+            #else
+                .frame(width: 16, height: 16)
+            #endif
+                .foregroundColor(.red)
+        }
+        #if os(iOS) || os(visionOS)
+            .padding(.trailing, 12)
+            .padding(.bottom, 12)
+        #else
+            .padding(.trailing, 8)
+            .padding(.bottom, 8)
+        #endif
+        #if os(macOS) || os(visionOS)
+        .buttonStyle(.plain)
+        #endif
+    }
+    
+    var transcribingIndicator: some View {
+        HStack {
+            ProgressView()
+            #if os(iOS) || os(visionOS)
+                .frame(width: 20, height: 20)
+            #else
+                .frame(width: 16, height: 16)
+            #endif
+            
+            if case .transcribing(let progress, let model) = speechCoordinator.state {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(Int(progress * 100))%")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text(model)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+        #if os(iOS) || os(visionOS)
+            .padding(.trailing, 12)
+            .padding(.bottom, 12)
+        #else
+            .padding(.trailing, 8)
+            .padding(.bottom, 8)
         #endif
     }
 
@@ -198,6 +354,29 @@ struct ChatView: View {
                 }
                 .padding()
             }
+            .onAppear {
+                // Inject the real AppManager once view appears
+                speechCoordinator.setAppManager(appManager)
+                
+                // FIX 2: Pre-initialize speech model on app launch for instant first use
+                if appManager.speechToTextEnabled {
+                    Task {
+                        guard let modelName = appManager.currentSpeechModelName else { return }
+                        // Use the singleton's preinitialize method for better startup performance
+                        await speechCoordinator.transcriber.preinitialize(model: modelName)
+                    }
+                }
+            }
+            .onChange(of: speechCoordinator.state) { oldValue, newValue in
+                handleSpeechStateChange(newValue)
+            }
+            .alert("Speech Error", isPresented: $showSpeechError) {
+                Button("OK", role: .cancel) {
+                    speechCoordinator.reset()
+                }
+            } message: {
+                Text(speechErrorMessage)
+            }
             .navigationTitle(chatTitle)
             #if os(iOS) || os(visionOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -299,6 +478,24 @@ struct ChatView: View {
         try? modelContext.save()
     }
 
+    private func handleSpeechStateChange(_ state: WhisperKitCoordinator.CoordinatorState) {
+        switch state {
+        case .completed(let text):
+            // Inject transcript into prompt
+            if !text.isEmpty {
+                prompt = text
+                isPromptFocused = true
+            }
+            
+        case .error(let message):
+            speechErrorMessage = message
+            showSpeechError = true
+            
+        default:
+            break
+        }
+    }
+    
     #if os(macOS)
     private func handleShiftReturn() {
         if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
@@ -309,6 +506,23 @@ struct ChatView: View {
         }
     }
     #endif
+}
+
+// Factory to create WhisperKitCoordinator with all dependencies
+@MainActor
+class WhisperKitCoordinatorFactory {
+    static func create() -> WhisperKitCoordinator {
+        let captureService = SpeechCaptureService()
+        
+        // FIX 2: Use singleton for transcriber and handle pre-initialization
+        let coordinator = WhisperKitCoordinator(
+            captureService: captureService,
+            transcriber: WhisperKitTranscriber.shared,  // Use singleton
+            appManager: nil  // Will be injected in onAppear
+        )
+        
+        return coordinator
+    }
 }
 
 #Preview {

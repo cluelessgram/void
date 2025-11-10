@@ -21,6 +21,7 @@
 		93CFA4512EBFB87400A02549 /* MLXMNIST in Frameworks */ = {isa = PBXBuildFile; productRef = 93CFA4502EBFB87400A02549 /* MLXMNIST */; };
 		93CFA4532EBFB87400A02549 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 93CFA4522EBFB87400A02549 /* MLXVLM */; };
 		93CFA4552EBFB87400A02549 /* StableDiffusion in Frameworks */ = {isa = PBXBuildFile; productRef = 93CFA4542EBFB87400A02549 /* StableDiffusion */; };
+		93CFA5832EC1246700A02549 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = 93CFA5822EC1246700A02549 /* WhisperKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -65,6 +66,7 @@
 				93CFA4482EBFB7D300A02549 /* MLXRandom in Frameworks */,
 				860F26A42CBC31D6004E8D40 /* MarkdownUI in Frameworks */,
 				93CFA4462EBFB7D300A02549 /* MLXOptimizers in Frameworks */,
+				93CFA5832EC1246700A02549 /* WhisperKit in Frameworks */,
 				93CFA4402EBFB7D300A02549 /* MLXFast in Frameworks */,
 				93CFA43E2EBFB7D300A02549 /* MLXFFT in Frameworks */,
 			);
@@ -131,6 +133,7 @@
 				93CFA4502EBFB87400A02549 /* MLXMNIST */,
 				93CFA4522EBFB87400A02549 /* MLXVLM */,
 				93CFA4542EBFB87400A02549 /* StableDiffusion */,
+				93CFA5822EC1246700A02549 /* WhisperKit */,
 			);
 			productName = fullmoon;
 			productReference = 860E9CCE2CB055B000C5BB52 /* void.app */;
@@ -164,6 +167,7 @@
 				860F26A22CBC31D6004E8D40 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
 				93CFA43A2EBFB7D300A02549 /* XCRemoteSwiftPackageReference "mlx-swift" */,
 				93CFA4492EBFB87400A02549 /* XCRemoteSwiftPackageReference "mlx-swift-examples" */,
+				A1B2C3D4E5F6789012345678 /* XCRemoteSwiftPackageReference "whisperkit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 860E9CCF2CB055B000C5BB52 /* Products */;
@@ -448,8 +452,16 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/ml-explore/mlx-swift-examples.git";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.29.1;
+				kind = revision;
+				revision = b0717631e37a7940b292eec11255d60029ed7a4d;
+			};
+		};
+		A1B2C3D4E5F6789012345678 /* XCRemoteSwiftPackageReference "whisperkit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/argmaxinc/whisperkit";
+			requirement = {
+				kind = revision;
+				revision = cb00a08d08d2dad37ca8aa488ee0695e97ab6045;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -524,6 +536,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 93CFA4492EBFB87400A02549 /* XCRemoteSwiftPackageReference "mlx-swift-examples" */;
 			productName = StableDiffusion;
+		};
+		93CFA5822EC1246700A02549 /* WhisperKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F6789012345678 /* XCRemoteSwiftPackageReference "whisperkit" */;
+			productName = WhisperKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
